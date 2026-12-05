@@ -1,5 +1,7 @@
 using System;
+using System.Drawing;
 using SimpleScreenshot.Hotkey;
+using SimpleScreenshot.UI;
 
 namespace SimpleScreenshot.Tests
 {
@@ -27,6 +29,41 @@ namespace SimpleScreenshot.Tests
             Assert.True(HotkeyRules.ShouldPassThrough(true, false));
             Assert.True(HotkeyRules.ShouldPassThrough(false, true));
             Assert.True(!HotkeyRules.ShouldPassThrough(false, false));
+        }
+    }
+
+    public static class ThemeTests
+    {
+        [Test] public static void MixEndpoints()
+        {
+            Assert.Equal(Tokens.Surface, Theme.Mix(Tokens.Surface, Tokens.Accent, 0f));
+            Assert.Equal(Tokens.Accent, Theme.Mix(Tokens.Surface, Tokens.Accent, 1f));
+        }
+
+        [Test] public static void ScaleRounds()
+        {
+            Assert.Equal(5, Theme.S(4, 1.25f));
+            Assert.Equal(4, Theme.S(4, 1f));
+        }
+
+        [Test] public static void EasingEndpoints()
+        {
+            Assert.Equal(0.0, Motion.EaseOut(0.0));
+            Assert.Equal(1.0, Motion.EaseOut(1.0));
+        }
+
+        [Test] public static void LucideDrawsPixels()
+        {
+            using (Bitmap bmp = new Bitmap(24, 24))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                Lucide.Draw(g, new RectangleF(0, 0, 24, 24), Tokens.Ink, LucideIcon.Camera);
+                bool found = false;
+                for (int x = 0; x < 24 && !found; x++)
+                    for (int y = 0; y < 24; y++)
+                        if (bmp.GetPixel(x, y).A > 0) { found = true; break; }
+                Assert.True(found);
+            }
         }
     }
 }
