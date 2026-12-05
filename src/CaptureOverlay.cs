@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using SimpleScreenshot.UI;
 
 namespace SimpleScreenshot
 {
@@ -207,28 +208,91 @@ namespace SimpleScreenshot
                 g.DrawImage(_shot, _selection, _selection, GraphicsUnit.Pixel);
 
                 g.PixelOffsetMode = PixelOffsetMode.Default;
-                using (var pen = new Pen(Color.FromArgb(0, 162, 255), 1))
+                float k = DeviceDpi / 96f;
+                using (var pen = new Pen(Tokens.Accent, Math.Max(1.5f, 1.5f * k)))
                     g.DrawRectangle(pen, _selection.X, _selection.Y, _selection.Width - 1, _selection.Height - 1);
 
                 DrawSizeLabel(g);
             }
+
+            DrawHint(g);
         }
 
         private void DrawSizeLabel(Graphics g)
         {
             string text = _selection.Width + " × " + _selection.Height;
-            using (var font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point))
+            float k = DeviceDpi / 96f;
+            using (Font font = Theme.MonoPx(13f))
             {
-                SizeF size = g.MeasureString(text, font);
-                float x = _selection.X;
-                float y = _selection.Y - size.Height - 6;
-                if (y < 0)
-                    y = _selection.Y + 6;
+                Size textSize = TextRenderer.MeasureText(text, font, Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                int padX = Theme.S(Tokens.Space2, k);
+                int padY = Theme.S(Tokens.Space1, k);
+                int width = textSize.Width + padX * 2;
+                int height = textSize.Height + padY * 2;
 
-                var box = new RectangleF(x, y, size.Width + 8, size.Height + 2);
-                using (var bg = new SolidBrush(Color.FromArgb(200, 20, 20, 20)))
-                    g.FillRectangle(bg, box);
-                g.DrawString(text, font, Brushes.White, x + 4, y + 1);
+                int x = _selection.X;
+                int y = _selection.Y - height - Theme.S(Tokens.Space2, k);
+                if (y < 0)
+                    y = _selection.Y + Theme.S(Tokens.Space2, k);
+                if (x < 0)
+                    x = 0;
+                if (x + width > _shot.Width)
+                    x = Math.Max(0, _shot.Width - width);
+
+                Rectangle box = new Rectangle(x, y, width, height);
+                using (GraphicsPath path = Theme.RoundRect(box, Theme.S(Tokens.RadiusMd, k)))
+                {
+                    using (SolidBrush brush = new SolidBrush(Tokens.Surface))
+                        g.FillPath(brush, path);
+                    Theme.DrawHairline(g, path, 28);
+                }
+
+                TextRenderer.DrawText(g, text, font, box, Tokens.Ink,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+                    TextFormatFlags.SingleLine);
+            }
+        }
+
+        private void DrawHint(Graphics g)
+        {
+            Rectangle screen = Screen.FromPoint(Cursor.Position).Bounds;
+            screen.Offset(-_virtual.X, -_virtual.Y);
+            Rectangle valid = new Rectangle(Point.Empty, _shot.Size);
+            screen.Intersect(valid);
+            if (screen.Width <= 0 || screen.Height <= 0)
+                screen = valid;
+
+            const string text = "Тяните, чтобы выбрать · Shift — весь экран · Esc — отмена";
+            float k = DeviceDpi / 96f;
+            using (Font font = Theme.Px(13f))
+            {
+                Size textSize = TextRenderer.MeasureText(text, font, Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                int padX = Theme.S(Tokens.Space4, k);
+                int padY = Theme.S(Tokens.Space2, k);
+                int width = textSize.Width + padX * 2;
+                int height = textSize.Height + padY * 2;
+                int maxWidth = screen.Width - Theme.S(Tokens.Space4, k) * 2;
+                if (width > maxWidth)
+                    width = Math.Max(1, maxWidth);
+
+                int x = screen.Left + (screen.Width - width) / 2;
+                int y = screen.Bottom - height - Theme.S(Tokens.Space4, k);
+                Rectangle box = new Rectangle(x, y, width, height);
+
+                using (GraphicsPath path = Theme.RoundRect(box, height / 2f))
+                {
+                    using (SolidBrush brush = new SolidBrush(Color.FromArgb(235, Tokens.Surface)))
+                        g.FillPath(brush, path);
+                    Theme.DrawHairline(g, path, 30);
+                }
+
+                TextRenderer.DrawText(g, text, font, box, Tokens.Ink2,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+                    TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
         }
 
@@ -236,7 +300,7 @@ namespace SimpleScreenshot
         {
             var result = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(result))
-            using (var shade = new SolidBrush(Color.FromArgb(110, 0, 0, 0)))
+            using (var shade = new SolidBrush(Color.FromArgb(150, Tokens.Bg)))
             {
                 g.DrawImage(source, new Rectangle(Point.Empty, source.Size));
                 g.FillRectangle(shade, new Rectangle(Point.Empty, source.Size));

@@ -122,6 +122,33 @@ namespace SimpleScreenshot.Tests
         }
     }
 
+    public static class CaptureOverlayTests
+    {
+        [Test] public static void OverlayDrawsHint()
+        {
+            using (Bitmap shot = new Bitmap(400, 300))
+            {
+                using (Graphics g = Graphics.FromImage(shot))
+                    g.Clear(Color.White);
+
+                using (CaptureOverlay overlay = new CaptureOverlay(shot, new Rectangle(0, 0, 400, 300)))
+                {
+                    overlay.CreateControl();
+                    using (Bitmap bmp = new Bitmap(400, 300))
+                    {
+                        overlay.DrawToBitmap(bmp, new Rectangle(0, 0, 400, 300));
+                        int dark = 0;
+                        for (int x = 0; x < 400; x++)
+                            for (int y = 250; y < 300; y++)
+                                if (bmp.GetPixel(x, y).R < 60)
+                                    dark++;
+                        Assert.True(dark > 100, "hint should be drawn, dark=" + dark);
+                    }
+                }
+            }
+        }
+    }
+
     public static class HotkeyServiceTests
     {
         [Test] public static void PollingFallbackFiresOnce()
