@@ -3,6 +3,8 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Windows.Forms;
+using SimpleScreenshot.Hotkey;
+using SimpleScreenshot.UI;
 
 namespace SimpleScreenshot
 {
@@ -17,7 +19,8 @@ namespace SimpleScreenshot
         private readonly Control _invoker; // чтобы выполнять действия в UI-потоке
         private readonly ShutterSound _shutter;
         private readonly bool _openSettingsOnStart;
-        private KeyboardHook _hook;
+        private readonly HotkeyService _hotkey;
+        private TrayMenuForm _menu;
         private CaptureOverlay _overlay;
         private SettingsForm _settings;
 
@@ -32,22 +35,21 @@ namespace SimpleScreenshot
             _appIcon = Resources.AppIcon();
             _shutter = new ShutterSound();
 
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("Настройки", null, delegate { OpenSettings(); });
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Закрыть", null, delegate { ExitThread(); });
-
             _tray = new NotifyIcon
             {
                 Icon = _icon,
                 Text = "Simple Screenshot — нажми PrtSc",
-                ContextMenuStrip = menu,
                 Visible = true
             };
             _tray.MouseDoubleClick += delegate(object s, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left)
                     OpenSettings();
+            };
+            _tray.MouseUp += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Right)
+                    ShowTrayMenu();
             };
 
             try
@@ -59,14 +61,18 @@ namespace SimpleScreenshot
                 // Нет доступа к реестру — приложение всё равно работает.
             }
 
-            try
+            _hotkey = new HotkeyService();
+            _hotkey.CaptureRequested += delegate
             {
-                _hook = new KeyboardHook(OnKey);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Simple Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+                try
+                {
+                    _invoker.BeginInvoke(new Action(BeginCaptureFromUi));
+                }
+                catch (Exception)
+                {
+                    // Приложение уже закрывается.
+                }
+            };
 
             if (_openSettingsOnStart)
                 _invoker.BeginInvoke(new Action(OpenSettings));
@@ -79,44 +85,6 @@ namespace SimpleScreenshot
             for (int i = 0; i < args.Length; i++)
                 if (string.Equals(args[i], value, StringComparison.OrdinalIgnoreCase))
                     return true;
-            return false;
-        }
-
-        // ---------- Клавиатура ----------
-
-        // Вызывается из глобального перехвата. Должен работать быстро: тяжёлое — через BeginInvoke.
-        private bool OnKey(int vk, bool isDown)
-        {
-            if (vk == NativeMethods.VK_SNAPSHOT)
-            {
-                // Alt+PrtSc и Win+PrtSc оставляем Windows.
-                if (NativeMethods.IsKeyDown(NativeMethods.VK_MENU) ||
-                    NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) ||
-                    NativeMethods.IsKeyDown(NativeMethods.VK_RWIN))
-                    return false;
-
-                if (isDown && _overlay == null)
-                    _invoker.BeginInvoke(new Action(StartCapture));
-                return true; // PrtSc дальше не пускаем
-            }
-
-            if (_overlay == null || !isDown)
-                return false;
-
-            if (vk == NativeMethods.VK_SHIFT || vk == NativeMethods.VK_LSHIFT || vk == NativeMethods.VK_RSHIFT)
-            {
-                CaptureOverlay overlay = _overlay;
-                _invoker.BeginInvoke(new Action(overlay.CaptureFullScreen));
-                return false;
-            }
-
-            if (vk == NativeMethods.VK_ESCAPE)
-            {
-                CaptureOverlay overlay = _overlay;
-                _invoker.BeginInvoke(new Action(overlay.Cancel));
-                return true;
-            }
-
             return false;
         }
 
@@ -199,8 +167,44 @@ namespace SimpleScreenshot
             _settings.ShowAndActivate();
         }
 
+        private void ShowTrayMenu()
+        {
+            if (_menu != null)
+            {
+                _menu.Close();
+                _menu = null;
+                return;
+            }
+
+            TrayMenuForm menu = new TrayMenuForm(MenuModel.Build());
+            menu.Command += OnMenuCommand;
+            menu.FormClosed += delegate
+            {
+                if (ReferenceEquals(_menu, menu))
+                    _menu = null;
+            };
+            _menu = menu;
+            menu.ShowAt(Cursor.Position);
+        }
+
+        private void OnMenuCommand(MenuAction action)
+        {
+            if (action == MenuAction.Capture)
+                BeginCaptureFromUi();
+            else if (action == MenuAction.Settings)
+                OpenSettings();
+            else if (action == MenuAction.Exit)
+                ExitThread();
+        }
+
         private void BeginCaptureFromUi()
         {
+            if (_menu != null)
+            {
+                _menu.Close();
+                _menu = null;
+            }
+
             if (_overlay == null)
                 StartCapture();
         }
@@ -214,11 +218,12 @@ namespace SimpleScreenshot
 
         protected override void ExitThreadCore()
         {
-            if (_hook != null)
+            if (_menu != null)
             {
-                _hook.Dispose();
-                _hook = null;
+                _menu.Close();
+                _menu = null;
             }
+            _hotkey.Dispose();
             if (_overlay != null)
                 _overlay.Cancel();
             if (_settings != null)

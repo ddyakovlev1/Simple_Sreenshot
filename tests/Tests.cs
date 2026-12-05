@@ -105,6 +105,23 @@ namespace SimpleScreenshot.Tests
         }
     }
 
+    public static class MenuModelTests
+    {
+        [Test] public static void MenuHasExpectedItems()
+        {
+            System.Collections.Generic.IReadOnlyList<MenuItemModel> items = MenuModel.Build();
+            Assert.Equal(5, items.Count);
+            Assert.Equal("Сделать снимок", items[0].Text);
+            Assert.Equal(MenuAction.Capture, items[0].Action);
+            Assert.True(items[1].Separator);
+            Assert.Equal("Настройки…", items[2].Text);
+            Assert.Equal(MenuAction.Settings, items[2].Action);
+            Assert.True(items[3].Separator);
+            Assert.Equal("Выход", items[4].Text);
+            Assert.Equal(MenuAction.Exit, items[4].Action);
+        }
+    }
+
     public static class HotkeyServiceTests
     {
         [Test] public static void PollingFallbackFiresOnce()
