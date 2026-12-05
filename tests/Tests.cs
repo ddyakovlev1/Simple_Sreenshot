@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
+using System.Windows.Forms;
 using SimpleScreenshot.Hotkey;
 using SimpleScreenshot.UI;
+using SimpleScreenshot.UI.Controls;
 
 namespace SimpleScreenshot.Tests
 {
@@ -63,6 +65,40 @@ namespace SimpleScreenshot.Tests
                     for (int y = 0; y < 24; y++)
                         if (bmp.GetPixel(x, y).A > 0) { found = true; break; }
                 Assert.True(found);
+            }
+        }
+    }
+
+    public static class ControlTests
+    {
+        [Test] public static void SwitchTogglesAndRaisesEvent()
+        {
+            using (Form host = new Form())
+            using (Switch sw = new Switch())
+            {
+                host.Controls.Add(sw);
+                int raised = 0;
+                sw.Toggled += delegate { raised++; };
+                sw.Toggle();
+                Assert.True(sw.IsOn);
+                Assert.Equal(1, raised);
+                sw.SetOn(false, false);
+                Assert.True(!sw.IsOn);
+            }
+        }
+
+        [Test] public static void ControlsPaintWithoutErrors()
+        {
+            using (Form host = new Form())
+            {
+                host.Size = new Size(500, 200);
+                Switch sw = new Switch(); sw.SetBounds(10, 10, 44, 26);
+                ApricotButton btn = new ApricotButton(); btn.Text = "Сделать снимок"; btn.Primary = true; btn.SetBounds(70, 10, 160, 34);
+                IconButton icon = new IconButton(); icon.Icon = LucideIcon.X; icon.SetBounds(240, 10, 36, 36);
+                Card card = new Card(); card.SetBounds(10, 60, 300, 100);
+                host.Controls.Add(sw); host.Controls.Add(btn); host.Controls.Add(icon); host.Controls.Add(card);
+                using (Bitmap bmp = new Bitmap(500, 200))
+                    host.DrawToBitmap(bmp, new Rectangle(0, 0, 500, 200));
             }
         }
     }
