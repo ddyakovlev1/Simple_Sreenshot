@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 using SimpleScreenshot.Hotkey;
 using SimpleScreenshot.UI;
@@ -54,14 +55,19 @@ namespace SimpleScreenshot
                     ShowTrayMenu();
             };
 
-            try
+            // schtasks работает пару сотен миллисекунд — не задерживаем появление значка.
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                AutoStart.Apply(AutoStart.Wanted);
-            }
-            catch (Exception)
-            {
-                // Нет доступа к реестру — приложение всё равно работает.
-            }
+                try
+                {
+                    AutoStart.Apply(AutoStart.Wanted);
+                }
+                catch (Exception)
+                {
+                    // Нет прав или Планировщик недоступен — приложение всё равно работает,
+                    // ошибку увидят в настройках при переключении автозапуска.
+                }
+            });
 
             _hotkey = new HotkeyService();
             _hotkey.CaptureRequested += delegate { PostToUi(BeginCaptureFromUi); };
@@ -136,7 +142,7 @@ namespace SimpleScreenshot
                 return;
 
             Rectangle virt = SystemInformation.VirtualScreen;
-            Bitmap shot;
+            Bitmap shot = null;
             try
             {
                 shot = new Bitmap(virt.Width, virt.Height, PixelFormat.Format32bppRgb);
@@ -145,16 +151,29 @@ namespace SimpleScreenshot
             }
             catch (Exception ex)
             {
+                if (shot != null)
+                    shot.Dispose();
                 ShowError("Не удалось сделать снимок экрана: " + ex.Message);
                 return;
             }
 
-            _overlay = new CaptureOverlay(shot, virt);
-            _hotkey.OverlayActive = true;
-            _overlay.FormClosed += delegate
+            CaptureOverlay overlay;
+            try
+            {
+                overlay = new CaptureOverlay(shot, virt);
+            }
+            catch (Exception ex)
+            {
+                shot.Dispose();
+                ShowError("Не удалось открыть выбор области: " + ex.Message);
+                return;
+            }
+
+            _overlay = overlay;
+            overlay.FormClosed += delegate
             {
                 // Окно, открытое через Show(), освобождается само при закрытии.
-                Bitmap result = _overlay.Result;
+                Bitmap result = overlay.Result;
                 _hotkey.OverlayActive = false;
                 _overlay = null;
                 shot.Dispose();
@@ -168,7 +187,21 @@ namespace SimpleScreenshot
                         Save(result);
                 }
             };
-            _overlay.Show();
+            try
+            {
+                overlay.Show();
+                // Esc и Shift глобально перехватываются только пока оверлей реально на экране.
+                _hotkey.OverlayActive = true;
+            }
+            catch (Exception ex)
+            {
+                _hotkey.OverlayActive = false;
+                _overlay = null;
+                try { overlay.Dispose(); }
+                catch (Exception) { }
+                shot.Dispose();
+                ShowError("Не удалось открыть выбор области: " + ex.Message);
+            }
         }
 
         private void Save(Bitmap image)
@@ -253,7 +286,27 @@ namespace SimpleScreenshot
 
         private void ShowError(string message)
         {
-            _tray.ShowBalloonTip(5000, "Simple Screenshot", message, ToolTipIcon.Error);
+            try
+            {
+                _tray.ShowBalloonTip(5000, "Simple Screenshot", message, ToolTipIcon.Error);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Необработанная ошибка в UI-потоке: показываем её в трее и возвращаем
+        /// перехват PrtSc в рабочее состояние, чтобы Esc не остался «съеденным».
+        /// </summary>
+        public void ReportUnhandled(Exception ex)
+        {
+            if (_overlay != null && (_overlay.IsDisposed || !_overlay.Visible))
+            {
+                _overlay = null;
+                _hotkey.OverlayActive = false;
+            }
+            ShowError("Ошибка: " + (ex != null ? ex.Message : "неизвестная"));
         }
 
         // ---------- Выход ----------

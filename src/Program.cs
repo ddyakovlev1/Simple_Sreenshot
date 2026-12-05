@@ -21,7 +21,22 @@ namespace SimpleScreenshot
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApp(args));
+
+                // Ошибки UI-потока не должны показывать стандартное светлое окно .NET
+                // или ронять программу из трея.
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
+                {
+                    ErrorLog.Write(e.ExceptionObject as Exception);
+                };
+
+                TrayApp app = new TrayApp(args);
+                Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e)
+                {
+                    ErrorLog.Write(e.Exception);
+                    app.ReportUnhandled(e.Exception);
+                };
+                Application.Run(app);
             }
         }
     }

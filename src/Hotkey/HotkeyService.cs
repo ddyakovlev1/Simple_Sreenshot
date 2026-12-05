@@ -19,7 +19,6 @@ namespace SimpleScreenshot.Hotkey
         private sealed class ServiceForm : Form
         {
             public Action Hotkey;
-            public Action<IntPtr> RawInput;
 
             protected override void WndProc(ref Message m)
             {
@@ -28,14 +27,6 @@ namespace SimpleScreenshot.Hotkey
                     Action handler = Hotkey;
                     if (handler != null)
                         handler();
-                    return;
-                }
-                if (m.Msg == NativeMethods.WM_INPUT)
-                {
-                    Action<IntPtr> raw = RawInput;
-                    if (raw != null)
-                        raw(m.LParam);
-                    base.WndProc(ref m);
                     return;
                 }
                 base.WndProc(ref m);
@@ -53,7 +44,6 @@ namespace SimpleScreenshot.Hotkey
         private System.Windows.Forms.Timer _watchdogTimer;
         private IntPtr _hook = IntPtr.Zero;
         private bool _registered;
-        private bool _rawInputRegistered;
         private int _lastFire;
         private bool _pollWasDown;
         private int _disposed;
@@ -106,11 +96,6 @@ namespace SimpleScreenshot.Hotkey
                 Thread thread = _thread;
                 return thread != null && thread.IsAlive;
             }
-        }
-
-        internal bool RawInputRegisteredForTest
-        {
-            get { return _rawInputRegistered; }
         }
 
         internal bool ProcessKeyForTest(int vkCode, bool down)
@@ -167,15 +152,6 @@ namespace SimpleScreenshot.Hotkey
             _registered = NativeMethods.RegisterHotKey(
                 _form.Handle, HotkeyId, NativeMethods.MOD_NOREPEAT, HotkeyRules.VkSnapshot);
 
-            _form.RawInput = HandleRawInput;
-            NativeMethods.RAWINPUTDEVICE[] devices = new NativeMethods.RAWINPUTDEVICE[1];
-            devices[0].UsagePage = 1;
-            devices[0].Usage = 6;
-            devices[0].Flags = NativeMethods.RIDEV_INPUTSINK;
-            devices[0].Target = _form.Handle;
-            _rawInputRegistered = NativeMethods.RegisterRawInputDevices(
-                devices, 1, (uint)Marshal.SizeOf(typeof(NativeMethods.RAWINPUTDEVICE)));
-
             _pollTimer = new System.Windows.Forms.Timer();
             _pollTimer.Interval = 40;
             _pollTimer.Tick += delegate { PollOnce(); };
@@ -230,45 +206,6 @@ namespace SimpleScreenshot.Hotkey
             }
 
             return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
-        }
-
-        private void HandleRawInput(IntPtr rawInput)
-        {
-            uint size = 0;
-            uint headerSize = (uint)Marshal.SizeOf(typeof(NativeMethods.RAWINPUTHEADER));
-            if (NativeMethods.GetRawInputData(
-                rawInput, NativeMethods.RID_INPUT, IntPtr.Zero, ref size, headerSize) != 0)
-                return;
-            if (size == 0)
-                return;
-
-            IntPtr buffer = Marshal.AllocHGlobal((int)size);
-            try
-            {
-                uint got = NativeMethods.GetRawInputData(
-                    rawInput, NativeMethods.RID_INPUT, buffer, ref size, headerSize);
-                if (got == 0)
-                    return;
-
-                NativeMethods.RAWINPUT raw = (NativeMethods.RAWINPUT)
-                    Marshal.PtrToStructure(buffer, typeof(NativeMethods.RAWINPUT));
-                if (raw.Header.Type != NativeMethods.RIM_TYPEKEYBOARD)
-                    return;
-
-                bool down = (raw.Keyboard.Flags & 1) == 0;
-                bool extended = (raw.Keyboard.Flags & 2) != 0;
-                if (!down)
-                    return;
-
-                if (HotkeyRules.IsPrintScreen(
-                    raw.Keyboard.VKey, raw.Keyboard.MakeCode, extended) &&
-                    !HotkeyRules.ShouldPassThrough(AltDown(), WinDown()))
-                    Raise();
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
         }
 
         private bool ProcessKey(int vkCode, int scanCode, bool extended, bool down)
@@ -408,17 +345,6 @@ namespace SimpleScreenshot.Hotkey
             {
                 NativeMethods.UnregisterHotKey(_form.Handle, HotkeyId);
                 _registered = false;
-            }
-            if (_rawInputRegistered)
-            {
-                NativeMethods.RAWINPUTDEVICE[] remove = new NativeMethods.RAWINPUTDEVICE[1];
-                remove[0].UsagePage = 1;
-                remove[0].Usage = 6;
-                remove[0].Flags = NativeMethods.RIDEV_REMOVE;
-                remove[0].Target = IntPtr.Zero;
-                NativeMethods.RegisterRawInputDevices(
-                    remove, 1, (uint)Marshal.SizeOf(typeof(NativeMethods.RAWINPUTDEVICE)));
-                _rawInputRegistered = false;
             }
             UninstallHook();
             if (_form != null)

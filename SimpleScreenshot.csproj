@@ -8,6 +8,8 @@
     <RootNamespace>SimpleScreenshot</RootNamespace>
     <LangVersion>7.3</LangVersion>
     <ApplicationIcon>src\app.ico</ApplicationIcon>
+    <!-- requireAdministrator: PrtSc должен работать поверх окон, запущенных от администратора -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>Simple Screenshot</Product>
     <AssemblyTitle>Simple Screenshot</AssemblyTitle>
     <Version>1.0.0</Version>

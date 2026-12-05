@@ -259,15 +259,6 @@ namespace SimpleScreenshot.Tests
             }
         }
 
-        [Test] public static void RawInputRegisters()
-        {
-            using (HotkeyService service = new HotkeyService())
-            {
-                Thread.Sleep(100);
-                Assert.True(service.RawInputRegisteredForTest);
-            }
-        }
-
         [Test] public static void IsRunningTracksTheThread()
         {
             HotkeyService service = new HotkeyService();
@@ -299,6 +290,29 @@ namespace SimpleScreenshot.Tests
                 Thread.Sleep(100);
                 Assert.True(service.HookInstalledForTest);
             }
+        }
+    }
+
+    public static class AutoStartTests
+    {
+        [Test] public static void TaskXmlRunsElevatedWithoutTimeLimit()
+        {
+            string xml = AutoStart.BuildTaskXml(@"C:\Program Files\Simple & Co\SimpleScreenshot.exe", @"PC\Danil");
+            System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
+            doc.LoadXml(xml.Replace("encoding=\"UTF-16\"", ""));
+            System.Xml.XmlNamespaceManager ns = new System.Xml.XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("t", "http://schemas.microsoft.com/windows/2004/02/mit/task");
+
+            Assert.Equal("HighestAvailable", doc.SelectSingleNode("//t:Principal/t:RunLevel", ns).InnerText);
+            Assert.Equal("InteractiveToken", doc.SelectSingleNode("//t:Principal/t:LogonType", ns).InnerText);
+            Assert.Equal(@"PC\Danil", doc.SelectSingleNode("//t:LogonTrigger/t:UserId", ns).InnerText);
+            Assert.Equal("PT0S", doc.SelectSingleNode("//t:Settings/t:ExecutionTimeLimit", ns).InnerText);
+            Assert.Equal("4", doc.SelectSingleNode("//t:Settings/t:Priority", ns).InnerText);
+            Assert.Equal("false", doc.SelectSingleNode("//t:Settings/t:DisallowStartIfOnBatteries", ns).InnerText);
+            Assert.Equal("false", doc.SelectSingleNode("//t:Settings/t:StopIfGoingOnBatteries", ns).InnerText);
+            Assert.Equal("IgnoreNew", doc.SelectSingleNode("//t:Settings/t:MultipleInstancesPolicy", ns).InnerText);
+            Assert.Equal("\"C:\\Program Files\\Simple & Co\\SimpleScreenshot.exe\"",
+                doc.SelectSingleNode("//t:Exec/t:Command", ns).InnerText);
         }
     }
 }
