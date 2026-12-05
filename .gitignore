@@ -3,3 +3,6 @@ obj/
 out/
 .vs/
 *.user
+sources.rsp
+SimpleScreenshot.exe
+tests/*.exe
