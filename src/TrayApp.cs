@@ -20,6 +20,8 @@ namespace SimpleScreenshot
         private readonly ShutterSound _shutter;
         private readonly bool _openSettingsOnStart;
         private readonly HotkeyService _hotkey;
+        private readonly System.Windows.Forms.Timer _health;
+        private bool _hotkeyWarningShown;
         private TrayMenuForm _menu;
         private CaptureOverlay _overlay;
         private SettingsForm _settings;
@@ -62,17 +64,28 @@ namespace SimpleScreenshot
             }
 
             _hotkey = new HotkeyService();
-            _hotkey.CaptureRequested += delegate
+            _hotkey.CaptureRequested += delegate { PostToUi(BeginCaptureFromUi); };
+            _hotkey.CancelRequested += delegate
             {
-                try
+                PostToUi(delegate
                 {
-                    _invoker.BeginInvoke(new Action(BeginCaptureFromUi));
-                }
-                catch (Exception)
-                {
-                    // Приложение уже закрывается.
-                }
+                    if (_overlay != null)
+                        _overlay.Cancel();
+                });
             };
+            _hotkey.FullScreenRequested += delegate
+            {
+                PostToUi(delegate
+                {
+                    if (_overlay != null)
+                        _overlay.CaptureFullScreen();
+                });
+            };
+
+            _health = new System.Windows.Forms.Timer();
+            _health.Interval = 30000;
+            _health.Tick += delegate { CheckHotkeyHealth(); };
+            _health.Start();
 
             if (_openSettingsOnStart)
                 _invoker.BeginInvoke(new Action(OpenSettings));
@@ -86,6 +99,33 @@ namespace SimpleScreenshot
                 if (string.Equals(args[i], value, StringComparison.OrdinalIgnoreCase))
                     return true;
             return false;
+        }
+
+        private void PostToUi(Action action)
+        {
+            try
+            {
+                _invoker.BeginInvoke(action);
+            }
+            catch (Exception)
+            {
+                // Приложение уже закрывается.
+            }
+        }
+
+        private void CheckHotkeyHealth()
+        {
+            if (_hotkey.IsRunning)
+            {
+                _hotkeyWarningShown = false;
+                return;
+            }
+
+            if (_hotkeyWarningShown)
+                return;
+
+            _hotkeyWarningShown = true;
+            ShowError("Перехват PrtSc остановился. Перезапустите Simple Screenshot.");
         }
 
         // ---------- Снимок ----------
@@ -110,10 +150,12 @@ namespace SimpleScreenshot
             }
 
             _overlay = new CaptureOverlay(shot, virt);
+            _hotkey.OverlayActive = true;
             _overlay.FormClosed += delegate
             {
                 // Окно, открытое через Show(), освобождается само при закрытии.
                 Bitmap result = _overlay.Result;
+                _hotkey.OverlayActive = false;
                 _overlay = null;
                 shot.Dispose();
 
@@ -223,12 +265,14 @@ namespace SimpleScreenshot
                 _menu.Close();
                 _menu = null;
             }
-            _hotkey.Dispose();
             if (_overlay != null)
                 _overlay.Cancel();
             if (_settings != null)
                 _settings.Close();
 
+            _health.Stop();
+            _health.Dispose();
+            _hotkey.Dispose();
             _shutter.Dispose();
             _tray.Visible = false;
             _tray.Dispose();

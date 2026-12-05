@@ -155,7 +155,7 @@ namespace SimpleScreenshot
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            // Запасной путь: обычно Shift и Esc ловит глобальный перехват клавиатуры.
+            // Запасной путь: глобальный сервис тоже присылает Esc/Shift, если окно не получило фокус.
             if (e.KeyCode == Keys.Escape)
                 Cancel();
             else if (e.KeyCode == Keys.ShiftKey && !_dragging)

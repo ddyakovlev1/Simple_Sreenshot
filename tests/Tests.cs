@@ -154,7 +154,8 @@ namespace SimpleScreenshot.Tests
         [Test] public static void PollingFallbackFiresOnce()
         {
             bool pressed = false;
-            using (HotkeyService service = new HotkeyService(delegate(int vk) { return pressed; }))
+            using (HotkeyService service = new HotkeyService(
+                delegate(int vk) { return vk == HotkeyRules.VkSnapshot && pressed; }))
             {
                 int fired = 0;
                 service.CaptureRequested += delegate { Interlocked.Increment(ref fired); };
@@ -167,6 +168,94 @@ namespace SimpleScreenshot.Tests
                 Thread.Sleep(100);
                 Assert.Equal(1, fired);
             }
+        }
+
+        [Test] public static void PollingFallbackIgnoresAltPrtSc()
+        {
+            bool pressed = false;
+            bool alt = false;
+            using (HotkeyService service = new HotkeyService(
+                delegate(int vk) { return vk == HotkeyRules.VkSnapshot && pressed; },
+                delegate(int vk) { return vk == 0x12 && alt; }))
+            {
+                int fired = 0;
+                service.CaptureRequested += delegate { Interlocked.Increment(ref fired); };
+                Thread.Sleep(100);
+                service.DropHookForTest();
+                alt = true;
+                pressed = true;
+                service.PollOnceForTest();
+                pressed = false;
+                service.PollOnceForTest();
+                Assert.Equal(0, fired);
+            }
+        }
+
+        [Test] public static void PollingFallbackIgnoresWinPrtSc()
+        {
+            bool pressed = false;
+            bool win = false;
+            using (HotkeyService service = new HotkeyService(
+                delegate(int vk) { return vk == HotkeyRules.VkSnapshot && pressed; },
+                delegate(int vk) { return vk == 0x5B && win; }))
+            {
+                int fired = 0;
+                service.CaptureRequested += delegate { Interlocked.Increment(ref fired); };
+                Thread.Sleep(100);
+                service.DropHookForTest();
+                win = true;
+                pressed = true;
+                service.PollOnceForTest();
+                pressed = false;
+                service.PollOnceForTest();
+                Assert.Equal(0, fired);
+            }
+        }
+
+        [Test] public static void EscCancelsOnlyWhenOverlayActive()
+        {
+            using (HotkeyService service = new HotkeyService(delegate(int vk) { return false; }))
+            {
+                int cancelled = 0;
+                service.CancelRequested += delegate { Interlocked.Increment(ref cancelled); };
+
+                Assert.True(!service.ProcessKeyForTest(0x1B, true));
+                Assert.Equal(0, cancelled);
+
+                service.OverlayActive = true;
+                Assert.True(service.ProcessKeyForTest(0x1B, true));
+                Assert.Equal(1, cancelled);
+
+                service.OverlayActive = false;
+                Assert.True(!service.ProcessKeyForTest(0x1B, true));
+                Assert.Equal(1, cancelled);
+            }
+        }
+
+        [Test] public static void ShiftRequestsFullScreenOnlyWhenOverlayActive()
+        {
+            using (HotkeyService service = new HotkeyService(delegate(int vk) { return false; }))
+            {
+                int requested = 0;
+                service.FullScreenRequested += delegate { Interlocked.Increment(ref requested); };
+
+                Assert.True(!service.ProcessKeyForTest(0x10, true));
+                Assert.Equal(0, requested);
+
+                service.OverlayActive = true;
+                Assert.True(!service.ProcessKeyForTest(0x10, true));
+                Assert.Equal(1, requested);
+            }
+        }
+
+        [Test] public static void IsRunningTracksTheThread()
+        {
+            HotkeyService service = new HotkeyService();
+            Thread.Sleep(100);
+            Assert.True(service.IsRunning);
+            service.Dispose();
+            Thread.Sleep(100);
+            Assert.True(!service.IsRunning);
         }
 
         [Test] public static void DebounceIgnoresRepeatedTrigger()

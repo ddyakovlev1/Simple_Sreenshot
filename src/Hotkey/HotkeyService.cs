@@ -34,6 +34,7 @@ namespace SimpleScreenshot.Hotkey
         }
 
         private readonly Func<int, bool> _keyDown;
+        private readonly Func<int, bool> _modifierDown;
         private readonly Thread _thread;
         private readonly ManualResetEvent _ready = new ManualResetEvent(false);
         private readonly NativeMethods.LowLevelKeyboardProc _proc;
@@ -46,16 +47,24 @@ namespace SimpleScreenshot.Hotkey
         private int _lastFire;
         private bool _pollWasDown;
         private int _disposed;
+        private volatile bool _overlayActive;
 
         public event Action CaptureRequested;
+        public event Action CancelRequested;
+        public event Action FullScreenRequested;
 
-        public HotkeyService() : this(NativeMethods.IsKeyDown)
+        public HotkeyService() : this(NativeMethods.IsKeyDown, NativeMethods.IsKeyDown)
         {
         }
 
-        internal HotkeyService(Func<int, bool> keyDown)
+        internal HotkeyService(Func<int, bool> keyDown) : this(keyDown, keyDown)
+        {
+        }
+
+        internal HotkeyService(Func<int, bool> keyDown, Func<int, bool> modifierDown)
         {
             _keyDown = keyDown;
+            _modifierDown = modifierDown;
             _proc = HookProc;
             _thread = new Thread(Run);
             _thread.IsBackground = true;
@@ -72,6 +81,26 @@ namespace SimpleScreenshot.Hotkey
                 InvokeOnService(delegate { installed = _hook != IntPtr.Zero; });
                 return installed;
             }
+        }
+
+        internal bool OverlayActive
+        {
+            get { return _overlayActive; }
+            set { _overlayActive = value; }
+        }
+
+        internal bool IsRunning
+        {
+            get
+            {
+                Thread thread = _thread;
+                return thread != null && thread.IsAlive;
+            }
+        }
+
+        internal bool ProcessKeyForTest(int vkCode, bool down)
+        {
+            return ProcessKey(vkCode, 0, false, down);
         }
 
         internal void DropHookForTest()
@@ -170,23 +199,57 @@ namespace SimpleScreenshot.Hotkey
                     NativeMethods.KBDLLHOOKSTRUCT data = (NativeMethods.KBDLLHOOKSTRUCT)
                         Marshal.PtrToStructure(lParam, typeof(NativeMethods.KBDLLHOOKSTRUCT));
                     bool extended = (data.flags & 1) != 0;
-
-                    if (HotkeyRules.IsPrintScreen(data.vkCode, data.scanCode, extended))
-                    {
-                        bool alt = NativeMethods.IsKeyDown(NativeMethods.VK_MENU);
-                        bool win = NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) ||
-                                   NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
-                        if (HotkeyRules.ShouldPassThrough(alt, win))
-                            return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
-
-                        if (msg == NativeMethods.WM_KEYDOWN || msg == NativeMethods.WM_SYSKEYDOWN)
-                            Raise();
+                    bool down = msg == NativeMethods.WM_KEYDOWN || msg == NativeMethods.WM_SYSKEYDOWN;
+                    if (ProcessKey(data.vkCode, data.scanCode, extended, down))
                         return new IntPtr(1);
-                    }
                 }
             }
 
             return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+        }
+
+        private bool ProcessKey(int vkCode, int scanCode, bool extended, bool down)
+        {
+            if (HotkeyRules.IsPrintScreen(vkCode, scanCode, extended))
+            {
+                if (HotkeyRules.ShouldPassThrough(AltDown(), WinDown()))
+                    return false;
+
+                if (down)
+                    Raise();
+                return true;
+            }
+
+            if (_overlayActive)
+            {
+                if (vkCode == NativeMethods.VK_ESCAPE)
+                {
+                    if (down)
+                        RaiseCancel();
+                    return true;
+                }
+
+                if (vkCode == NativeMethods.VK_SHIFT ||
+                    vkCode == NativeMethods.VK_LSHIFT ||
+                    vkCode == NativeMethods.VK_RSHIFT)
+                {
+                    if (down)
+                        RaiseFullScreen();
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private bool AltDown()
+        {
+            return _modifierDown(NativeMethods.VK_MENU);
+        }
+
+        private bool WinDown()
+        {
+            return _modifierDown(NativeMethods.VK_LWIN) || _modifierDown(NativeMethods.VK_RWIN);
         }
 
         private void PollOnce()
@@ -200,7 +263,7 @@ namespace SimpleScreenshot.Hotkey
             {
             }
 
-            if (down && !_pollWasDown)
+            if (down && !_pollWasDown && !HotkeyRules.ShouldPassThrough(AltDown(), WinDown()))
                 Raise();
             _pollWasDown = down;
 
@@ -216,7 +279,21 @@ namespace SimpleScreenshot.Hotkey
                 return;
 
             _lastFire = now;
-            Action handler = CaptureRequested;
+            RaiseEvent(CaptureRequested);
+        }
+
+        private void RaiseCancel()
+        {
+            RaiseEvent(CancelRequested);
+        }
+
+        private void RaiseFullScreen()
+        {
+            RaiseEvent(FullScreenRequested);
+        }
+
+        private static void RaiseEvent(Action handler)
+        {
             if (handler == null)
                 return;
 
