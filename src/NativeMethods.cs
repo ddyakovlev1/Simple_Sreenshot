@@ -14,7 +14,12 @@ namespace SimpleScreenshot
         public const int WM_HOTKEY = 0x0312;
         public const int WM_APP = 0x8000;
         public const int WM_QUIT = 0x0012;
+        public const int WM_INPUT = 0x00FF;
         public const uint MOD_NOREPEAT = 0x4000;
+        public const uint RID_INPUT = 0x10000003;
+        public const uint RIDEV_REMOVE = 0x00000001;
+        public const uint RIDEV_INPUTSINK = 0x00000100;
+        public const uint RIM_TYPEKEYBOARD = 1;
 
         public const int VK_SHIFT = 0x10;
         public const int VK_MENU = 0x12;      // Alt
@@ -45,6 +50,42 @@ namespace SimpleScreenshot
         {
             public int X;
             public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTDEVICE
+        {
+            public ushort UsagePage;
+            public ushort Usage;
+            public uint Flags;
+            public IntPtr Target;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTHEADER
+        {
+            public uint Type;
+            public uint Size;
+            public IntPtr Device;
+            public IntPtr WParam;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWKEYBOARD
+        {
+            public ushort MakeCode;
+            public ushort Flags;
+            public ushort Reserved;
+            public ushort VKey;
+            public uint Message;
+            public uint ExtraInformation;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUT
+        {
+            public RAWINPUTHEADER Header;
+            public RAWKEYBOARD Keyboard;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -89,6 +130,15 @@ namespace SimpleScreenshot
 
         [DllImport("user32.dll")]
         public static extern IntPtr DispatchMessage(ref MSG lpMsg);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool RegisterRawInputDevices(
+            RAWINPUTDEVICE[] devices, uint count, uint size);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetRawInputData(
+            IntPtr rawInput, uint command, IntPtr data, ref uint size, uint headerSize);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         public static extern IntPtr GetModuleHandle(string lpModuleName);

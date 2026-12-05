@@ -259,6 +259,15 @@ namespace SimpleScreenshot.Tests
             }
         }
 
+        [Test] public static void RawInputRegisters()
+        {
+            using (HotkeyService service = new HotkeyService())
+            {
+                Thread.Sleep(100);
+                Assert.True(service.RawInputRegisteredForTest);
+            }
+        }
+
         [Test] public static void IsRunningTracksTheThread()
         {
             HotkeyService service = new HotkeyService();
