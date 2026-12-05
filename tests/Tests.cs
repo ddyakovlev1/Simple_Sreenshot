@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Threading;
 using System.Windows.Forms;
 using SimpleScreenshot.Hotkey;
 using SimpleScreenshot.UI;
@@ -99,6 +100,50 @@ namespace SimpleScreenshot.Tests
                 host.Controls.Add(sw); host.Controls.Add(btn); host.Controls.Add(icon); host.Controls.Add(card);
                 using (Bitmap bmp = new Bitmap(500, 200))
                     host.DrawToBitmap(bmp, new Rectangle(0, 0, 500, 200));
+            }
+        }
+    }
+
+    public static class HotkeyServiceTests
+    {
+        [Test] public static void PollingFallbackFiresOnce()
+        {
+            bool pressed = false;
+            using (HotkeyService service = new HotkeyService(delegate(int vk) { return pressed; }))
+            {
+                int fired = 0;
+                service.CaptureRequested += delegate { Interlocked.Increment(ref fired); };
+                Thread.Sleep(100);
+                service.DropHookForTest();
+                pressed = true;
+                service.PollOnceForTest();
+                pressed = false;
+                service.PollOnceForTest();
+                Thread.Sleep(100);
+                Assert.Equal(1, fired);
+            }
+        }
+
+        [Test] public static void DebounceIgnoresRepeatedTrigger()
+        {
+            bool pressed = false;
+            using (HotkeyService service = new HotkeyService(delegate(int vk) { return pressed; }))
+            {
+                int fired = 0;
+                service.CaptureRequested += delegate { Interlocked.Increment(ref fired); };
+                service.TriggerForTest();
+                service.TriggerForTest();
+                Thread.Sleep(100);
+                Assert.Equal(1, fired);
+            }
+        }
+
+        [Test] public static void StartsAndStops()
+        {
+            using (HotkeyService service = new HotkeyService())
+            {
+                Thread.Sleep(100);
+                Assert.True(service.HookInstalledForTest);
             }
         }
     }

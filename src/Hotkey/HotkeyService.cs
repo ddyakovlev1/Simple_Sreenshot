@@ -1,0 +1,329 @@
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace SimpleScreenshot.Hotkey
+{
+    /// <summary>
+    /// Global Print Screen handling on a dedicated message-loop thread.
+    /// The low-level hook is the primary channel; polling and RegisterHotKey
+    /// are fallbacks for the moments Windows silently drops the hook.
+    /// </summary>
+    internal sealed class HotkeyService : IDisposable
+    {
+        private const int HotkeyId = 1;
+        private const int DebounceMs = 500;
+
+        private sealed class ServiceForm : Form
+        {
+            public Action Hotkey;
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HotkeyId)
+                {
+                    Action handler = Hotkey;
+                    if (handler != null)
+                        handler();
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private readonly Func<int, bool> _keyDown;
+        private readonly Thread _thread;
+        private readonly ManualResetEvent _ready = new ManualResetEvent(false);
+        private readonly NativeMethods.LowLevelKeyboardProc _proc;
+
+        private ServiceForm _form;
+        private System.Windows.Forms.Timer _pollTimer;
+        private System.Windows.Forms.Timer _watchdogTimer;
+        private IntPtr _hook = IntPtr.Zero;
+        private bool _registered;
+        private int _lastFire;
+        private bool _pollWasDown;
+        private int _disposed;
+
+        public event Action CaptureRequested;
+
+        public HotkeyService() : this(NativeMethods.IsKeyDown)
+        {
+        }
+
+        internal HotkeyService(Func<int, bool> keyDown)
+        {
+            _keyDown = keyDown;
+            _proc = HookProc;
+            _thread = new Thread(Run);
+            _thread.IsBackground = true;
+            _thread.SetApartmentState(ApartmentState.STA);
+            _thread.Start();
+            _ready.WaitOne(2000);
+        }
+
+        internal bool HookInstalledForTest
+        {
+            get
+            {
+                bool installed = false;
+                InvokeOnService(delegate { installed = _hook != IntPtr.Zero; });
+                return installed;
+            }
+        }
+
+        internal void DropHookForTest()
+        {
+            InvokeOnService(UninstallHook);
+        }
+
+        internal void PollOnceForTest()
+        {
+            InvokeOnService(PollOnce);
+        }
+
+        internal void TriggerForTest()
+        {
+            InvokeOnService(Raise);
+        }
+
+        private void Run()
+        {
+            try
+            {
+                _form = new ServiceForm();
+                _form.Text = "SimpleScreenshot hotkey";
+                _form.FormBorderStyle = FormBorderStyle.None;
+                _form.ShowInTaskbar = false;
+                _form.StartPosition = FormStartPosition.Manual;
+                _form.Location = new Point(-32000, -32000);
+                _form.Size = new Size(1, 1);
+                _form.Hotkey = Raise;
+                _form.HandleCreated += OnFormHandleCreated;
+
+                Application.Run(_form);
+            }
+            catch (Exception)
+            {
+                // A hotkey failure must never bring the tray application down.
+            }
+            finally
+            {
+                _ready.Set();
+                Cleanup();
+            }
+        }
+
+        private void OnFormHandleCreated(object sender, EventArgs e)
+        {
+            EnsureHook();
+
+            _registered = NativeMethods.RegisterHotKey(
+                _form.Handle, HotkeyId, NativeMethods.MOD_NOREPEAT, HotkeyRules.VkSnapshot);
+
+            _pollTimer = new System.Windows.Forms.Timer();
+            _pollTimer.Interval = 40;
+            _pollTimer.Tick += delegate { PollOnce(); };
+            _pollTimer.Start();
+
+            _watchdogTimer = new System.Windows.Forms.Timer();
+            _watchdogTimer.Interval = 10000;
+            _watchdogTimer.Tick += delegate { ReinstallHook(); };
+            _watchdogTimer.Start();
+
+            _ready.Set();
+        }
+
+        private void EnsureHook()
+        {
+            if (_hook != IntPtr.Zero)
+                return;
+
+            _hook = NativeMethods.SetWindowsHookEx(
+                NativeMethods.WH_KEYBOARD_LL, _proc, NativeMethods.GetModuleHandle(null), 0);
+        }
+
+        private void UninstallHook()
+        {
+            if (_hook == IntPtr.Zero)
+                return;
+            NativeMethods.UnhookWindowsHookEx(_hook);
+            _hook = IntPtr.Zero;
+        }
+
+        private void ReinstallHook()
+        {
+            UninstallHook();
+            EnsureHook();
+        }
+
+        private IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == NativeMethods.WM_KEYDOWN || msg == NativeMethods.WM_SYSKEYDOWN ||
+                    msg == NativeMethods.WM_KEYUP || msg == NativeMethods.WM_SYSKEYUP)
+                {
+                    NativeMethods.KBDLLHOOKSTRUCT data = (NativeMethods.KBDLLHOOKSTRUCT)
+                        Marshal.PtrToStructure(lParam, typeof(NativeMethods.KBDLLHOOKSTRUCT));
+                    bool extended = (data.flags & 1) != 0;
+
+                    if (HotkeyRules.IsPrintScreen(data.vkCode, data.scanCode, extended))
+                    {
+                        bool alt = NativeMethods.IsKeyDown(NativeMethods.VK_MENU);
+                        bool win = NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) ||
+                                   NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
+                        if (HotkeyRules.ShouldPassThrough(alt, win))
+                            return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+
+                        if (msg == NativeMethods.WM_KEYDOWN || msg == NativeMethods.WM_SYSKEYDOWN)
+                            Raise();
+                        return new IntPtr(1);
+                    }
+                }
+            }
+
+            return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+        }
+
+        private void PollOnce()
+        {
+            bool down = false;
+            try
+            {
+                down = _keyDown(HotkeyRules.VkSnapshot);
+            }
+            catch (Exception)
+            {
+            }
+
+            if (down && !_pollWasDown)
+                Raise();
+            _pollWasDown = down;
+
+            if (_hook == IntPtr.Zero)
+                EnsureHook();
+        }
+
+        private void Raise()
+        {
+            int now = Environment.TickCount;
+            int elapsed = unchecked(now - _lastFire);
+            if (_lastFire != 0 && elapsed >= 0 && elapsed < DebounceMs)
+                return;
+
+            _lastFire = now;
+            Action handler = CaptureRequested;
+            if (handler == null)
+                return;
+
+            try
+            {
+                handler();
+            }
+            catch (Exception)
+            {
+                // Never let a subscriber break the keyboard hook.
+            }
+        }
+
+        private void InvokeOnService(Action action)
+        {
+            ServiceForm form = _form;
+            if (form == null)
+                return;
+
+            try
+            {
+                if (form.IsDisposed || !form.IsHandleCreated)
+                    return;
+                if (form.InvokeRequired)
+                    form.Invoke(action);
+                else
+                    action();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private void Cleanup()
+        {
+            if (_pollTimer != null)
+            {
+                _pollTimer.Stop();
+                _pollTimer.Dispose();
+                _pollTimer = null;
+            }
+            if (_watchdogTimer != null)
+            {
+                _watchdogTimer.Stop();
+                _watchdogTimer.Dispose();
+                _watchdogTimer = null;
+            }
+            if (_registered && _form != null && _form.IsHandleCreated)
+            {
+                NativeMethods.UnregisterHotKey(_form.Handle, HotkeyId);
+                _registered = false;
+            }
+            UninstallHook();
+            if (_form != null)
+            {
+                try
+                {
+                    _form.Dispose();
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            ServiceForm form = _form;
+            if (form != null && form.IsHandleCreated && !form.IsDisposed)
+            {
+                try
+                {
+                    form.BeginInvoke(new Action(delegate
+                    {
+                        if (_pollTimer != null)
+                        {
+                            _pollTimer.Stop();
+                            _pollTimer.Dispose();
+                            _pollTimer = null;
+                        }
+                        if (_watchdogTimer != null)
+                        {
+                            _watchdogTimer.Stop();
+                            _watchdogTimer.Dispose();
+                            _watchdogTimer = null;
+                        }
+                        if (_registered)
+                        {
+                            NativeMethods.UnregisterHotKey(form.Handle, HotkeyId);
+                            _registered = false;
+                        }
+                        UninstallHook();
+                        form.Close();
+                        Application.ExitThread();
+                    }));
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            if (_thread != null && _thread.IsAlive)
+                _thread.Join(2000);
+            _ready.Close();
+        }
+    }
+}
