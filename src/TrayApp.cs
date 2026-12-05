@@ -16,12 +16,15 @@ namespace SimpleScreenshot
         private readonly Icon _appIcon;  // значок окна настроек
         private readonly Control _invoker; // чтобы выполнять действия в UI-потоке
         private readonly ShutterSound _shutter;
+        private readonly bool _openSettingsOnStart;
         private KeyboardHook _hook;
         private CaptureOverlay _overlay;
         private SettingsForm _settings;
 
-        public TrayApp()
+        public TrayApp(string[] args)
         {
+            _openSettingsOnStart = HasArg(args, "--settings");
+
             _invoker = new Control();
             _invoker.CreateControl();
 
@@ -64,6 +67,19 @@ namespace SimpleScreenshot
             {
                 MessageBox.Show(ex.Message, "Simple Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+
+            if (_openSettingsOnStart)
+                _invoker.BeginInvoke(new Action(OpenSettings));
+        }
+
+        private static bool HasArg(string[] args, string value)
+        {
+            if (args == null)
+                return false;
+            for (int i = 0; i < args.Length; i++)
+                if (string.Equals(args[i], value, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
 
         // ---------- Клавиатура ----------
@@ -178,9 +194,15 @@ namespace SimpleScreenshot
             }
 
             _settings = new SettingsForm(_appIcon);
+            _settings.CaptureRequested += delegate { BeginCaptureFromUi(); };
             _settings.FormClosed += delegate { _settings = null; };
-            _settings.Show();
-            _settings.Activate();
+            _settings.ShowAndActivate();
+        }
+
+        private void BeginCaptureFromUi()
+        {
+            if (_overlay == null)
+                StartCapture();
         }
 
         private void ShowError(string message)

@@ -7,7 +7,7 @@ namespace SimpleScreenshot
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             bool createdNew;
             using (var mutex = new Mutex(true, "SimpleScreenshot_SingleInstance", out createdNew))
@@ -21,7 +21,7 @@ namespace SimpleScreenshot
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApp());
+                Application.Run(new TrayApp(args));
             }
         }
     }

@@ -97,7 +97,8 @@ namespace SimpleScreenshot.Tests
                 ApricotButton btn = new ApricotButton(); btn.Text = "Сделать снимок"; btn.Primary = true; btn.SetBounds(70, 10, 160, 34);
                 IconButton icon = new IconButton(); icon.Icon = LucideIcon.X; icon.SetBounds(240, 10, 36, 36);
                 Card card = new Card(); card.SetBounds(10, 60, 300, 100);
-                host.Controls.Add(sw); host.Controls.Add(btn); host.Controls.Add(icon); host.Controls.Add(card);
+                StatusLine status = new StatusLine(); status.Line = "Не удалось сохранить настройки"; status.SetBounds(10, 165, 300, 20);
+                host.Controls.Add(sw); host.Controls.Add(btn); host.Controls.Add(icon); host.Controls.Add(card); host.Controls.Add(status);
                 using (Bitmap bmp = new Bitmap(500, 200))
                     host.DrawToBitmap(bmp, new Rectangle(0, 0, 500, 200));
             }
