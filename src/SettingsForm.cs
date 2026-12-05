@@ -39,7 +39,7 @@ namespace SimpleScreenshot
             Icon = appIcon;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = true;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             BackColor = Tokens.Bg;
             ForeColor = Tokens.Ink;
             Font = Theme.Px(15f);
@@ -163,9 +163,18 @@ namespace SimpleScreenshot
 
         public void ShowAndActivate()
         {
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            Location = CenterLocation(area, Size);
             Show();
             Activate();
             BringToFront();
+        }
+
+        internal static Point CenterLocation(Rectangle area, Size size)
+        {
+            return new Point(
+                area.Left + (area.Width - size.Width) / 2,
+                area.Top + (area.Height - size.Height) / 2);
         }
 
         private int S(int px)

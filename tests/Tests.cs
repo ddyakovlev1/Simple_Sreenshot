@@ -122,6 +122,17 @@ namespace SimpleScreenshot.Tests
         }
     }
 
+    public static class SettingsFormTests
+    {
+        [Test] public static void CentersInsideWorkingArea()
+        {
+            Point point = SettingsForm.CenterLocation(
+                new Rectangle(100, 50, 1920, 1025), new Size(480, 470));
+            Assert.Equal(820, point.X);
+            Assert.Equal(327, point.Y);
+        }
+    }
+
     public static class CaptureOverlayTests
     {
         [Test] public static void OverlayDrawsHint()
